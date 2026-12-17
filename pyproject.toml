@@ -49,6 +49,10 @@ override-dependencies = [
     "tensorrt-cu12; sys_platform == 'nonesuch'",
     "tensorrt-cu12-libs; sys_platform == 'nonesuch'",
     "flash-attn; sys_platform == 'nonesuch'",
+    # robosuite -> pynput -> evdev on Linux, which has no wheel and needs a compiler plus kernel
+    # headers to build. pynput loads evdev only for its uinput backend (PYNPUT_BACKEND=uinput),
+    # and robosuite imports pynput only in its keyboard/SpaceMouse teleop devices.
+    "evdev; sys_platform == 'nonesuch'",
     "scipy==1.17.1",
     # robosuite 1.5.2 hard-pins mink==0.0.5, but only a GR1 whole-body IK example uses it,
     # imported under a bare try/except in robosuite/__init__.py, so a newer mink costs at most
