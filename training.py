@@ -65,6 +65,10 @@ training_args = TrainingArguments(
     report_to="none",
     remove_unused_columns=False,  # the batch keys are not forward()'s argument names
     dataloader_num_workers=0,
+    # GR00T's dataset is an IterableDataset, for which accelerate defaults to dispatching batches:
+    # it slices every tensor to [0:batch_size] along dim 0. That would cut pixel_values, which
+    # holds all image patches of the batch stacked in dim 0, down to batch_size rows.
+    accelerator_config={"dispatch_batches": False},
 )
 trainer = Trainer(
     model=model,
