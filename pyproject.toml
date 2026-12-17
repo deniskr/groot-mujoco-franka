@@ -53,6 +53,11 @@ override-dependencies = [
     # headers to build. pynput loads evdev only for its uinput backend (PYNPUT_BACKEND=uinput),
     # and robosuite imports pynput only in its keyboard/SpaceMouse teleop devices.
     "evdev; sys_platform == 'nonesuch'",
+    # gr00t only builds a DeepSpeed config dict for multi-GPU runs and never imports deepspeed.
+    # But when it is installed, transformers' Trainer imports it (via accelerate), and its import
+    # runs `$CUDA_HOME/bin/nvcc -V`, which crashes on the HF Space: the torch wheels bring the CUDA
+    # runtime but no toolkit. Single-GPU training does not need it.
+    "deepspeed; sys_platform == 'nonesuch'",
     "scipy==1.17.1",
     # robosuite 1.5.2 hard-pins mink==0.0.5, but only a GR1 whole-body IK example uses it,
     # imported under a bare try/except in robosuite/__init__.py, so a newer mink costs at most
