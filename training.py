@@ -5,9 +5,9 @@ one L40S (48 GB): the language model and vision encoder stay frozen. A checkpoin
 every --save-steps; each one is self-contained, so run.py can load it with --model-path.
 
     uv run python training.py --max-steps 50          # probe: real s/step and peak VRAM
-    uv run python training.py                         # full run, about 3.5 h on an L40S
+    uv run python training.py                         # full run: 1.7 s/step, about 4.8 h on an L40S
     uv run python training.py --resume                # continue from the latest checkpoint-N
-    uv run python run.py --model-path outputs/groot-franka/checkpoint-3000 --trials 20
+    uv run python run.py --model-path outputs/groot-franka/checkpoint-4000 --trials 20
 """
 
 import argparse
@@ -26,9 +26,9 @@ DATASET = Path(__file__).parent / "training_data"  # LeRobot v2.1, the format GR
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--output-dir", type=Path, default=Path("outputs/groot-franka"))
 parser.add_argument("--max-steps", type=int, default=10_000)
-parser.add_argument("--batch-size", type=int, default=32, help="drop to 16 if the L40S runs out of memory")
-parser.add_argument("--save-steps", type=int, default=1000)
-parser.add_argument("--save-total-limit", type=int, default=3, help="each checkpoint is about 15 GB")
+parser.add_argument("--batch-size", type=int, default=32, help="32 peaks at 40 of 45 GB on an L40S")
+parser.add_argument("--save-steps", type=int, default=2000, help="about one per hour at 1.7 s/step")
+parser.add_argument("--save-total-limit", type=int, default=3, help="older checkpoints are deleted")
 parser.add_argument("--resume", action="store_true", help="continue from the latest checkpoint-N in --output-dir")
 args = parser.parse_args()
 
@@ -105,5 +105,6 @@ trainer.train(resume_from_checkpoint=args.resume or None)
 
 # 4. Save the final model in the layout Gr00tPolicy loads: the model in the folder, the
 # processor in processor/ (written above).
+print("Saving the model")
 trainer.save_model(str(args.output_dir))
 print(f"Saved the post-trained model to {args.output_dir}")
