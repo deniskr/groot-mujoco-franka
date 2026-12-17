@@ -1,11 +1,13 @@
 """Post-train GR00T N1.7 on training_data/ with the Hugging Face Trainer.
 
-The shortest run that works end to end: a few steps, a small batch, then save a checkpoint
-that run.py can load with --model-path. Meant for a Linux CUDA GPU (the HF Space).
+Defaults follow NVIDIA's single-GPU N1.7 recipe (batch 32, 10k steps, lr 1e-4 cosine) and fit
+one L40S (48 GB): the language model and vision encoder stay frozen. A checkpoint is written
+every --save-steps; each one is self-contained, so run.py can load it with --model-path.
 
-    uv run python training.py
-    uv run python training.py --output-dir /data/outputs/groot-franka --max-steps 1 --batch-size 2
-    uv run python run.py --model-path outputs/groot-franka
+    uv run python training.py --max-steps 50          # probe: real s/step and peak VRAM
+    uv run python training.py                         # full run, about 3.5 h on an L40S
+    uv run python training.py --resume                # continue from the latest checkpoint-N
+    uv run python run.py --model-path outputs/groot-franka/checkpoint-3000 --trials 20
 """
 
 import argparse
@@ -14,6 +16,7 @@ from pathlib import Path
 from transformers import Trainer, TrainingArguments
 
 from gr00t.configs.base_config import get_default_config
+from gr00t.experiment.utils import CheckpointFormatCallback
 from gr00t.model.gr00t_n1d7.setup import Gr00tN1d7Pipeline
 
 BASE_MODEL = "nvidia/GR00T-N1.7-3B"  # the checkpoint run.py uses
@@ -22,8 +25,11 @@ DATASET = Path(__file__).parent / "training_data"  # LeRobot v2.1, the format GR
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--output-dir", type=Path, default=Path("outputs/groot-franka"))
-parser.add_argument("--max-steps", type=int, default=1)
-parser.add_argument("--batch-size", type=int, default=2)
+parser.add_argument("--max-steps", type=int, default=10_000)
+parser.add_argument("--batch-size", type=int, default=32, help="drop to 16 if the L40S runs out of memory")
+parser.add_argument("--save-steps", type=int, default=1000)
+parser.add_argument("--save-total-limit", type=int, default=3, help="each checkpoint is about 15 GB")
+parser.add_argument("--resume", action="store_true", help="continue from the latest checkpoint-N in --output-dir")
 args = parser.parse_args()
 
 # 1. GR00T config: which data, which embodiment, which pretrained checkpoint.
@@ -45,6 +51,7 @@ config.validate()  # keeps only our embodiment's modality config (drops the othe
 # 2. GR00T builds the model, the dataset, the collator and the processor. The processor
 # normalizes state/action, tokenizes the instruction and resizes the images.
 experiment_cfg_dir = args.output_dir / "experiment_cfg"
+processor_dir = args.output_dir / "processor"
 experiment_cfg_dir.mkdir(parents=True, exist_ok=True)
 pipeline = Gr00tN1d7Pipeline(config, experiment_cfg_dir)
 pipeline.setup()
@@ -52,19 +59,33 @@ model = pipeline.return_model()
 train_dataset, _ = pipeline.return_dataset()
 data_collator = pipeline.return_collator()
 processor = pipeline.return_processor()
+processor.save_pretrained(processor_dir)  # saved first, so every checkpoint can copy it
 
-# 3. Train with the plain Hugging Face Trainer.
+# 3. Train with the plain Hugging Face Trainer. The optimizer settings are GR00T's
+# TrainingConfig defaults (lr 1e-4, cosine, 5 % warmup, weight decay 1e-5, grad clip 1.0).
+t = config.training
 training_args = TrainingArguments(
     output_dir=str(args.output_dir),
     max_steps=args.max_steps,
     per_device_train_batch_size=args.batch_size,
-    learning_rate=1e-4,
-    bf16=True,
-    logging_steps=1,
-    save_strategy="no",  # one save at the end, below
+    learning_rate=t.learning_rate,
+    lr_scheduler_type=t.lr_scheduler_type,
+    warmup_ratio=t.warmup_ratio,
+    weight_decay=t.weight_decay,
+    max_grad_norm=t.max_grad_norm,
+    optim=t.optim,
+    bf16=t.bf16,
+    tf32=t.tf32,
+    logging_steps=t.logging_steps,
+    save_strategy="steps",
+    save_steps=args.save_steps,
+    save_total_limit=args.save_total_limit,
     report_to="none",
     remove_unused_columns=False,  # the batch keys are not forward()'s argument names
-    dataloader_num_workers=0,
+    dataloader_num_workers=4,  # with 0, the training loop waited 65 s for the first shard
+    # On resume, do not replay every batch already seen to fast-forward the IterableDataset:
+    # it samples shuffled shards, so starting with fresh ones loses nothing. GR00T does the same.
+    ignore_data_skip=True,
     # GR00T's dataset is an IterableDataset, for which accelerate defaults to dispatching batches:
     # it slices every tensor to [0:batch_size] along dim 0. That would cut pixel_values, which
     # holds all image patches of the batch stacked in dim 0, down to batch_size rows.
@@ -76,9 +97,13 @@ trainer = Trainer(
     train_dataset=train_dataset,
     data_collator=data_collator,
 )
-trainer.train()
+# Copies processor/ and experiment_cfg/ into each checkpoint-N, so it loads on its own.
+trainer.add_callback(
+    CheckpointFormatCallback(run_name=args.output_dir.name, exp_cfg_dir=experiment_cfg_dir, processor_dir=processor_dir)
+)
+trainer.train(resume_from_checkpoint=args.resume or None)
 
-# 4. Save in the layout Gr00tPolicy loads: the model in the folder, the processor in processor/.
+# 4. Save the final model in the layout Gr00tPolicy loads: the model in the folder, the
+# processor in processor/ (written above).
 trainer.save_model(str(args.output_dir))
-processor.save_pretrained(args.output_dir / "processor")
 print(f"Saved the post-trained model to {args.output_dir}")
