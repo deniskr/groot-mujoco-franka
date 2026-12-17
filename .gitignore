@@ -6,10 +6,6 @@ __pycache__/
 venv/
 .env
 
-# Not committed: it would pin gr00t as an unversioned local path, and be resolved for
-# whichever platforms the author's machine happened to lock. `uv sync` regenerates it.
-uv.lock
-
 # Belongs beside this repository, not inside it; ignored in case it is cloned here anyway.
 Isaac-GR00T/
 
