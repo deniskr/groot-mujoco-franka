@@ -35,6 +35,14 @@ eval-zero-shot trials="100" flavor="l40sx1":
 eval-ckpt step trials="100" flavor="l40sx1":
   {{job}} --flavor {{flavor}} --timeout 8h {{image}} bash -c "{{clone}} && bash job.sh uv run evaluate.py --model-path {{project}}/outputs/groot-franka/checkpoint-{{step}} --trials {{trials}} --out {{project}}/outputs/evaluations"
 
+# Publish checkpoint-<step> from the bucket to the HF model repo and tag it (publish_checkpoint.sh,
+# passed inline, so nothing needs pushing first). target: main, or tag-only to leave main as it is.
+# The job gets your HF token as a secret; it runs on CPU, the upload is the slow part.
+model_repo := "deniskrivitski/GR00T-N1.7-3B-Franka-MuJoCo-PickCube"
+
+publish-ckpt step target="main":
+  HF_TOKEN="${HF_TOKEN:-$(cat ~/.cache/huggingface/token)}" {{job}} --secrets HF_TOKEN --flavor cpu-upgrade --timeout 2h {{image}} bash -c "$(cat publish_checkpoint.sh)" publish_checkpoint.sh {{step}} {{model_repo}} {{target}}
+
 # Continue training from the latest checkpoint-N in outputs/groot-franka to --max-steps (10k),
 # then save the final model there. About 1.7 s/step plus a few minutes of loading and saving.
 # The log is appended to logs/train.log of the bucket's project clone.

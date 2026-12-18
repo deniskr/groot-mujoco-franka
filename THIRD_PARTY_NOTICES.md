@@ -1,20 +1,8 @@
 # Third-party notices
 
-This repository vendors no third-party source code or asset files. The robot models,
-table arena and textures are fetched at install or run time from their own distributions
-(`robot-descriptions`, `robosuite`), and the GR00T checkpoint is downloaded from the
-Hugging Face hub.
+The rendered media depict the following models and textures.
 
-Notices are reproduced here because the repository *does* commit rendered media —
-`docs/*.gif` and `videos/*.mp4` — and those renders depict the third-party robot models
-and embed robosuite's texture images pixel for pixel.
-
----
-
-## Robotiq 2F-85 gripper model
-
-From [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), obtained via
-`robot-descriptions`. Depicted in the committed renders.
+## Robotiq 2F-85 gripper model (MuJoCo Menagerie)
 
 ```
 Copyright (c) 2013, ROS-Industrial
@@ -42,11 +30,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## robosuite — table arena and textures
-
-[ARISE-Initiative/robosuite](https://github.com/ARISE-Initiative/robosuite). `TableArena`
-builds the table; its textures (`ceramic.png`, `steel-brushed.png`,
-`light-gray-floor-tile.png`, `light-gray-plaster.png`) appear in every rendered frame.
+## robosuite table arena and textures
 
 ```
 MIT License
@@ -72,32 +56,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Franka Emika Panda model
+## Franka Emika Panda model (MuJoCo Menagerie)
 
-From [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), obtained via
-`robot-descriptions`. Depicted in the committed renders. Licensed under the Apache License
-2.0; the upstream model directory ships no `NOTICE` file. A copy of the licence text is in
-[LICENSE](LICENSE), which is the same Apache-2.0 text this project uses.
-
-## MuJoCo
-
-[google-deepmind/mujoco](https://github.com/google-deepmind/mujoco), Apache License 2.0.
-Used as a dependency; not redistributed here.
-
-## NVIDIA Isaac GR00T
-
-Two separate licences, which do not travel together:
-
-- **Code** — [NVIDIA/Isaac-GR00T](https://github.com/NVIDIA/Isaac-GR00T), Apache License 2.0.
-  Used as a dependency; not redistributed here.
-- **Model weights** — [`nvidia/GR00T-N1.7-3B`](https://huggingface.co/nvidia/GR00T-N1.7-3B),
-  [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
-  No weights are contained in this repository; they are downloaded by the user at run time,
-  under that licence.
-
-## DROID
-
-[droid-dataset.github.io](https://droid-dataset.github.io/). The sample episodes
-distributed with Isaac-GR00T supply the arm's start pose and the end-effector frame
-conventions reproduced in `run.py`. No dataset files are contained in this repository;
-refer to the dataset's own terms.
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
