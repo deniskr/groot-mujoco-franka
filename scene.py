@@ -183,6 +183,20 @@ DROID_HOME = np.array(
      -0.027827387675642967, 1.5933151245117188, 0.39067181944847107]
 )
 
+START_JITTER = 0.05  # rad per joint around DROID_HOME
+TRAIN_SEED_BASE = 1000  # training episode i uses seed 1000 + i (1000-1157 were drawn)
+EVAL_SEED_BASE = 5000  # evaluation trial n uses seed 5000 + n: held out, same distribution
+
+
+def training_episode(seed):
+    """(start_qpos, layout) of one episode in the training distribution. The draw order,
+    layout first and then the start jitter, is the one the training data was generated with."""
+    rng = np.random.default_rng(seed)
+    layout = random_layout(rng)
+    start_qpos = DROID_HOME + rng.uniform(-START_JITTER, START_JITTER, 7)
+    return start_qpos, layout
+
+
 target = scene.worldbody.add_body(name="target", mocap=True, pos=[0, 0, TABLE_TOP + 0.3])
 target.add_geom(
     type=mujoco.mjtGeom.mjGEOM_BOX,

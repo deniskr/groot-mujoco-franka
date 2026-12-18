@@ -128,32 +128,22 @@ def log_action(action, index, total, execute_steps):
     log_dims(action, executed=execute_steps)
 
 
-def code_version():
-    """Short commit of the code that produced a run, marked when the tree is dirty."""
-    def git(*args):
-        return subprocess.run(["git", *args], cwd=Path(__file__).parent,
-                              capture_output=True, text=True, check=True).stdout.strip()
-    try:
-        return git("rev-parse", "--short", "HEAD") + ("-dirty" if git("status", "--porcelain") else "")
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return "nogit"
-
-
 def save_video(trial, ok):
-    """Stack the two camera views side by side into an mp4 that identifies the run.
-
-    Named <time>_<commit>_trial<n>_<result>, so videos accumulate rather than collide:
-    two runs of the same commit and trial still differ by their timestamp.
-    """
-    if not shutil.which("ffmpeg"):
-        print(f"  ffmpeg not found; frames left in {FRAMES_DIR}")
-        return None
+    """Named <time>_trial<n>_<result>, so videos accumulate rather than collide: two runs of
+    the same trial still differ by their timestamp."""
     VIDEO_DIR.mkdir(exist_ok=True)
-    out = (VIDEO_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_{code_version()}"
-           f"_trial{trial}_{'moved' if ok else 'failed'}.mp4")
+    out = VIDEO_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_trial{trial}_{'moved' if ok else 'failed'}.mp4"
+    return encode_video(FRAMES_DIR, out)
+
+
+def encode_video(frames_dir, out):
+    """Stack the two camera views in frames_dir side by side into the mp4 out."""
+    if not shutil.which("ffmpeg"):
+        print(f"  ffmpeg not found; frames left in {frames_dir}")
+        return None
     inputs = []
     for cam in CAMERAS:
-        inputs += ["-framerate", str(FPS), "-pattern_type", "glob", "-i", f"{FRAMES_DIR / cam}/*.png"]
+        inputs += ["-framerate", str(FPS), "-pattern_type", "glob", "-i", f"{frames_dir / cam}/*.png"]
     subprocess.run(
         ["ffmpeg", "-y", *inputs, "-filter_complex",
          "[0:v]scale=960:540[a];[1:v]scale=960:540[b];[a][b]hstack[out]",
@@ -181,6 +171,49 @@ def completed(path, config):
                          f"  file: {json.loads(head)}\n  now:  {config}\n"
                          f"Pass --results with a new path, or move that file aside.")
     return {row["trial"]: row["success"] for row in map(json.loads, rows)}
+
+
+def observe(history, instruction):
+    """The policy input for the current state: the camera frames at the head's delta indices
+    from history ({camera: deque of renders}), the 17-d state, and the instruction."""
+    video_delta = policy.modality_configs["video"].delta_indices
+    base, site = data.body("panda/link0"), data.site("panda/attachment_site")
+    base_R = base.xmat.reshape(3, 3)
+    pose = eef_9d(base_R.T @ (site.xpos - base.xpos), base_R.T @ site.xmat.reshape(3, 3))
+    return {
+        # delta d is the frame d steps back, so history[-1] is t and history[-16] is t-15
+        "video": {cam: np.stack([history[cam][d - 1] for d in video_delta])[None] for cam in CAMERAS},
+        "state": {
+            "eef_9d": pose[None, None].astype(np.float32),
+            "gripper_position": np.float32([[[data.joint("panda/robotiq/right_driver_joint").qpos[0] / 0.8]]]),
+            "joint_position": data.qpos[:7][None, None].astype(np.float32),
+        },
+        "language": {policy.language_key: [[instruction]]},
+    }
+
+
+def step_frame(action, t):
+    """Command step t of an action chunk and advance the physics by one control frame."""
+    data.ctrl[:7] = action["joint_position"][0, t]
+    # Binarized, as in the reference DROID client: real close commands plateau
+    # near 0.7, so a linear mapping never fully shuts a 2F-85 on a small object.
+    data.ctrl[-1] = 255 if action["gripper_position"][0, t, 0] > 0.5 else 0
+    for _ in range(round(1 / FPS / model.opt.timestep)):
+        mujoco.mj_step(model, data)
+
+
+def load_policy(model_path):
+    """Load the GR00T policy into the module-level `policy` that observe() reads."""
+    global policy
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    print(f"device: {device}")
+    policy = Gr00tPolicy(
+        model_path=model_path,
+        embodiment_tag=EmbodimentTag.resolve("OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT"),
+        device=device,
+        strict=True,
+    )
+    return policy
 
 
 def tcp():
@@ -214,22 +247,6 @@ def rollout(instruction, execute_steps, max_inferences, cube_xy, viewer, endless
         if save:
             frame += 1
 
-    def observation():
-        base, site = data.body("panda/link0"), data.site("panda/attachment_site")
-        base_R = base.xmat.reshape(3, 3)
-        pose = eef_9d(base_R.T @ (site.xpos - base.xpos), base_R.T @ site.xmat.reshape(3, 3))
-        return {
-            # delta d is the frame d steps back, so history[-1] is t and history[-16] is t-15
-            "video": {cam: np.stack([history[cam][d - 1] for d in video_delta])[None] for cam in CAMERAS},
-            "state": {
-                "eef_9d": pose[None, None].astype(np.float32),
-                "gripper_position": np.float32([[[data.joint("panda/robotiq/right_driver_joint").qpos[0] / 0.8]]]),
-                "joint_position": data.qpos[:7][None, None].astype(np.float32),
-            },
-            "language": {policy.language_key: [[instruction]]},
-        }
-
-    steps_per_frame = round(1 / FPS / model.opt.timestep)
     held, moved = 0, False
     try:
         reset(DROID_HOME, cube_xy)
@@ -238,17 +255,12 @@ def rollout(instruction, execute_steps, max_inferences, cube_xy, viewer, endless
             snap(save=False)
         snap()
         for i in itertools.count() if endless else range(max_inferences):
-            obs = observation()
+            obs = observe(history, instruction)
             # log_observation(obs, i + 1, max_inferences, video_delta)
             action, _ = policy.get_action(obs)
             log_action(action, i + 1, "inf" if endless else max_inferences, execute_steps)
             for t in range(execute_steps):
-                data.ctrl[:7] = action["joint_position"][0, t]
-                # Binarized, as in the reference DROID client: real close commands plateau
-                # near 0.7, so a linear mapping never fully shuts a 2F-85 on a small object.
-                data.ctrl[-1] = 255 if action["gripper_position"][0, t, 0] > 0.5 else 0
-                for _ in range(steps_per_frame):
-                    mujoco.mj_step(model, data)
+                step_frame(action, t)
                 snap()
                 cube = data.body("cube").xpos
                 held = held + 1 if np.linalg.norm(cube - cube_home) > MOVE_DISTANCE else 0
@@ -306,15 +318,7 @@ def main():
         print(f"\n{sum(done.values())}/{len(done)} moved")
         return
 
-    global policy
-    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    print(f"device: {device}")
-    policy = Gr00tPolicy(
-        model_path=args.model_path,
-        embodiment_tag=EmbodimentTag.resolve("OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT"),
-        device=device,
-        strict=True,
-    )
+    load_policy(args.model_path)
 
     viewer = None
     if args.viewer:

@@ -27,4 +27,6 @@ frames/
 .idea/
 .vscode/
 videos/
+# Old single rollouts that belong to no batch.
+evaluations/archive/unsorted/
 .claude/settings.local.json

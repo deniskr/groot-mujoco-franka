@@ -18,9 +18,8 @@ from gr00t.data.embodiment_tags import EmbodimentTag
 from gr00t.data.stats import generate_rel_stats, generate_stats
 
 from run import eef_9d
-from scene import CAMERAS, CUBE_REST_Z, DROID_HOME, data, model, random_layout, reset
+from scene import CAMERAS, CUBE_REST_Z, TRAIN_SEED_BASE, data, model, reset, training_episode
 
-start_jtter = 0.05
 FRAMES = 45
 CLOSE_FRAMES = 2
 LIFT_FRAMES = 25
@@ -164,12 +163,10 @@ def finalize(dataset):
 
 
 def run_episode(i, viewer, dataset=None, renderer=None):
-    """Episode i, seeded 1000 + i: the same index always gives the same layout and start pose.
+    """Episode i, seeded TRAIN_SEED_BASE + i: the same index always gives the same layout and start pose.
     With a dataset, the episode is saved when the cube ends MIN_LIFT up, else discarded.
     Returns how far the cube ends above its resting height, in m."""
-    rng = np.random.default_rng(1000 + i)
-    layout = random_layout(rng)
-    start = DROID_HOME + rng.uniform(-start_jtter, start_jtter, 7)
+    start, layout = training_episode(TRAIN_SEED_BASE + i)
     reset(start, None, objects=layout)
     IK_CONFIG.update(data.qpos)
     posture_task.set_target_from_configuration(IK_CONFIG)
@@ -208,14 +205,14 @@ def run_episode(i, viewer, dataset=None, renderer=None):
     if dataset is not None:
         if lift >= MIN_LIFT:
             dataset.save_episode()
-            row = {"episode_index": dataset.meta.total_episodes - 1, "seed": 1000 + i,
+            row = {"episode_index": dataset.meta.total_episodes - 1, "seed": TRAIN_SEED_BASE + i,
                    "start_qpos": start.tolist(), "layout": layout, "lift": float(lift)}
             with open(dataset.root / "meta" / "generation.jsonl", "a") as f:
                 f.write(json.dumps(row) + "\n")
         else:
             discard_episode(dataset)
             with open(dataset.root / "meta" / "failures.jsonl", "a") as f:
-                f.write(json.dumps({"seed": 1000 + i, "lift": float(lift)}) + "\n")
+                f.write(json.dumps({"seed": TRAIN_SEED_BASE + i, "lift": float(lift)}) + "\n")
             print(f"  dropped: below {MIN_LIFT * 100:.0f} cm")
     return lift
 
