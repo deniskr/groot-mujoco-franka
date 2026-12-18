@@ -9,7 +9,7 @@ success can be re-scored later without re-running.
     uv run evaluate.py --model-path outputs/groot-franka/checkpoint-8000 --trials 100
 
 Each evaluation gets its own folder, <out>/<YYYYMMDD-HHMM>_<model>/, holding eval.yaml
-(metadata and summary), trials.jsonl, trials/*.npz (per-frame arrays), videos/ and log.txt.
+(metadata and summary), trials.jsonl, trials/*.rrd (per-frame Rerun recordings), videos/ and log.txt.
 Rerunning with the same model and protocol continues that model's latest folder: an
 interrupted evaluation resumes, and a larger --trials extends it with new seeds.
 """
@@ -31,6 +31,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+import rerun as rr
 import torch
 import yaml
 from PIL import Image
@@ -78,11 +79,14 @@ def evaluate_trial(seed, args, renderer):
 
     def snap(save=True):
         number = next(frame_numbers) if save else None
+        if save:
+            rr.set_time_sequence("frame", number)
         for cam in CAMERAS:
             renderer.update_scene(data, camera=cam)
             history[cam].append(renderer.render())
             if save:
                 Image.fromarray(history[cam][-1]).save(FRAMES_DIR / cam / f"{number:05d}.png")
+                rr.log(f"cameras/{cam}", rr.Image(history[cam][-1]).compress(jpeg_quality=90))
 
     reset(start_qpos, None, objects=layout)
     cube_rest = data.body("cube").xpos.copy()
@@ -101,6 +105,7 @@ def evaluate_trial(seed, args, renderer):
         tic = time.perf_counter()
         action, _ = run.policy.get_action(obs)
         latencies.append(time.perf_counter() - tic)
+        rr.log("policy/latency_s", rr.Scalar(latencies[-1]))
         run.log_action(action, inference, args.max_inferences, args.execute_steps)
         chunks.append(np.concatenate([action[key][0] for key in action], axis=-1))
         if inference == 1 and args.noise_samples:
@@ -119,6 +124,11 @@ def evaluate_trial(seed, args, renderer):
             frames["cube_pos"].append(data.body("cube").xpos.copy())
             frames["cube_quat"].append(data.body("cube").xquat.copy())
             frames["distractor_pos"].append([data.body(name).xpos.copy() for name in DISTRACTORS])
+            for i, (qpos, ctrl) in enumerate(zip(data.qpos[:7], data.ctrl[:7]), 1):
+                rr.log(f"state/joint/j{i}", rr.Scalar(qpos))
+                rr.log(f"command/joint/j{i}", rr.Scalar(ctrl))
+            rr.log("state/gripper", rr.Scalar(frames["gripper"][-1]))
+            rr.log("metrics/cube_lift_m", rr.Scalar(data.body("cube").xpos[2] - cube_rest[2]))
             touching = geoms_touching_cube()
             contact |= bool(touching & GRIPPER)
             grasped |= bool(touching & LEFT_FINGER) and bool(touching & RIGHT_FINGER)
@@ -342,11 +352,13 @@ def main():
     renderer = mujoco.Renderer(model, 180, 320)
     for trial in range(len(rows) + 1, args.trials + 1):
         tic = time.perf_counter()
+        rr.init("groot-eval", recording_id=f"{folder.name}/trial-{trial:03d}")
+        rr.save(folder / "trials" / f"trial-{trial:03d}.rrd")
         row, arrays = evaluate_trial(EVAL_SEED_BASE + trial, args, renderer)
+        rr.disconnect()  # closes the .rrd
         row = {"trial": trial} | row | {"wall_s": round(time.perf_counter() - tic, 1)}
         result = "lifted" if row["lifted"] else "moved" if row["moved"] else "failed"
         row["video"] = run.encode_video(FRAMES_DIR, folder / "videos" / f"trial-{trial:03d}_{result}.mp4")
-        np.savez_compressed(folder / "trials" / f"trial-{trial:03d}.npz", **arrays)
         with trials_file.open("a") as f:
             f.write(json.dumps(row) + "\n")
         rows.append(row)

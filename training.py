@@ -8,12 +8,16 @@ every --save-steps; each one is self-contained, so run.py can load it with --mod
     uv run python training.py                         # full run: 1.7 s/step, about 4.8 h on an L40S
     uv run python training.py --resume                # continue from the latest checkpoint-N
     uv run python run.py --model-path outputs/groot-franka/checkpoint-4000 --trials 20
+
+What the Trainer logs (loss, grad_norm, learning_rate) also goes to <output-dir>/train-<start-step>.rrd;
+view it with `uv run rerun outputs/groot-franka/train-*.rrd`.
 """
 
 import argparse
 from pathlib import Path
 
-from transformers import Trainer, TrainingArguments
+import rerun as rr
+from transformers import Trainer, TrainerCallback, TrainingArguments
 
 from gr00t.configs.base_config import get_default_config
 from gr00t.experiment.utils import CheckpointFormatCallback
@@ -101,6 +105,20 @@ trainer = Trainer(
 trainer.add_callback(
     CheckpointFormatCallback(run_name=args.output_dir.name, exp_cfg_dir=experiment_cfg_dir, processor_dir=processor_dir)
 )
+
+
+class RerunCallback(TrainerCallback):
+    def on_train_begin(self, args, state, control, **kwargs):
+        rr.init("groot-train", recording_id=args.output_dir)  # resumed runs join the same recording
+        rr.save(Path(args.output_dir) / f"train-{state.global_step}.rrd")
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        rr.set_time_sequence("step", state.global_step)
+        for key, value in logs.items():
+            rr.log(f"train/{key}", rr.Scalar(value))
+
+
+trainer.add_callback(RerunCallback())
 trainer.train(resume_from_checkpoint=args.resume or None)
 
 # 4. Save the final model in the layout Gr00tPolicy loads: the model in the folder, the

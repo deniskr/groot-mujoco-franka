@@ -16,6 +16,7 @@ dependencies = [
     "scipy==1.17.1",
     "torch==2.9.0",
     "lerobot==0.3.3",
+    "rerun-sdk==0.22.1",  # the newest lerobot 0.3.3 accepts (<0.23)
     # gr00t lists torchcodec for Linux only; check_dataset.py decodes video through gr00t on macOS too.
     "torchcodec==0.8.0; sys_platform == 'darwin'",
 ]
