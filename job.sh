@@ -9,8 +9,9 @@ set -euo pipefail
 export HF_HOME=$HOME/.cache/huggingface                       # GR00T-N1.7-3B, Cosmos-Reason2-2B
 export UV_CACHE_DIR=$HOME/.cache/uv                           # Python wheels
 export ROBOT_DESCRIPTIONS_CACHE=$HOME/.cache/robot_descriptions  # Panda and 2F-85 models
-# Both models are already in HF_HOME; without this, the gated repos would be looked up online.
-export HF_HUB_OFFLINE=1
+# Both models are already in HF_HOME; without this, the gated repos would be looked up online,
+# which fails without a token. A job that gets HF_TOKEN and needs the Hub passes HF_HUB_OFFLINE=0.
+export HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
 # Offline, transformers' check whether the backbone's tokenizer derives from Mistral raises
 # instead of falling back; Isaac-GR00T's gr00t/__init__.py short-circuits it behind this flag.
 # run.py sets it itself, training.py doesn't.
