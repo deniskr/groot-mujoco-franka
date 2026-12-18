@@ -9,8 +9,7 @@ every --save-steps; each one is self-contained, so run.py can load it with --mod
     uv run python training.py --resume                # continue from the latest checkpoint-N
     uv run python run.py --model-path outputs/groot-franka/checkpoint-4000 --trials 20
 
-The last checkpoint is the final model. With --hub-repo, its model files are also committed to that
-model repo and tagged checkpoint-<step> (needs a write token, and HF_HUB_OFFLINE unset).
+The last checkpoint is the final model; publish it with `just publish-ckpt <step>`.
 
 What the Trainer logs (loss, grad_norm, learning_rate) also goes to <output-dir>/train-<start-step>.rrd;
 view it with `uv run rerun outputs/groot-franka/train-*.rrd`.
@@ -21,7 +20,6 @@ import time
 from pathlib import Path
 
 import rerun as rr
-from huggingface_hub import HfApi
 from transformers import Trainer, TrainerCallback, TrainingArguments
 
 from gr00t.configs.base_config import get_default_config
@@ -39,7 +37,6 @@ parser.add_argument("--batch-size", type=int, default=32, help="32 peaks at 40 o
 parser.add_argument("--save-steps", type=int, default=2000, help="about one per hour at 1.7 s/step")
 parser.add_argument("--save-total-limit", type=int, default=3, help="older checkpoints are deleted")
 parser.add_argument("--resume", action="store_true", help="continue from the latest checkpoint-N in --output-dir")
-parser.add_argument("--hub-repo", help="model repo to commit the last checkpoint to, tagged checkpoint-<step>")
 args = parser.parse_args()
 
 # 1. GR00T config: which data, which embodiment, which pretrained checkpoint.
@@ -126,25 +123,9 @@ class RerunCallback(TrainerCallback):
 
 trainer.add_callback(RerunCallback())
 try:
+    # The Trainer saves a checkpoint at the last step too, so checkpoint-<last step> is the
+    # final model; there is no separate final save.
     trainer.train(resume_from_checkpoint=args.resume or None)
-
-    # 4. The Trainer saves a checkpoint at the last step too, so checkpoint-<last step> is the
-    # final model; there is no separate final save. Commit its model files to the model repo,
-    # the files publish_checkpoint.sh uploads. upload_folder returns once the commit is on the
-    # Hub, which the bucket mount does not promise.
-    checkpoint = args.output_dir / f"checkpoint-{trainer.state.global_step}"
-    if args.hub_repo:
-        api = HfApi()
-        commit = api.upload_folder(
-            repo_id=args.hub_repo,
-            folder_path=checkpoint,
-            commit_message=f"{checkpoint.name}: weights and processor",
-            # Optimizer, scheduler and RNG state only matter for resuming, and they are pickles.
-            # .tmp* are the bucket mount's leftover upload copies of the shards.
-            ignore_patterns=["optimizer.pt", "scheduler.pt", "rng_state*", "training_args.bin", "README.md", ".tmp*"],
-        )
-        api.create_tag(args.hub_repo, tag=checkpoint.name, tag_message=f"step {trainer.state.global_step}", revision=commit.oid)
-        print(f"Committed {checkpoint} to {commit.commit_url}, tagged {checkpoint.name}")
 finally:
     # A bucket mount uploads closed files in the background; when a job ends, whatever has not
     # reached the bucket yet is lost. Wait for it, whether training finished or failed.

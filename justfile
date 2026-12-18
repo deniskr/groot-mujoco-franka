@@ -44,9 +44,8 @@ publish-ckpt step target="main":
   HF_TOKEN="${HF_TOKEN:-$(cat ~/.cache/huggingface/token)}" {{job}} --secrets HF_TOKEN --flavor cpu-upgrade --timeout 2h {{image}} bash -c "$(cat publish_checkpoint.sh)" publish_checkpoint.sh {{step}} {{model_repo}} {{target}}
 
 # Continue training from the latest checkpoint-N in outputs/groot-franka to --max-steps (10k).
-# The last checkpoint is also committed to the model repo's main and tagged checkpoint-<step>, so
-# the job gets your HF token (it needs write access) and goes online. About 1.7 s/step plus a few
-# minutes of loading, the upload, and a 5-minute wait for the bucket mount to catch up.
+# The last checkpoint is the final model; publish it with publish-ckpt. About 1.7 s/step plus a
+# few minutes of loading and a 5-minute wait for the bucket mount to catch up.
 # The log is appended to logs/train.log of the bucket's project clone.
 train-resume flavor="l40sx1":
-  HF_TOKEN="${HF_TOKEN:-$(cat ~/.cache/huggingface/token)}" {{job}} --secrets HF_TOKEN -e HF_HUB_OFFLINE=0 --flavor {{flavor}} --timeout 4h {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python training.py --resume --output-dir {{project}}/outputs/groot-franka --hub-repo {{model_repo}} 2>&1 | tee -a {{project}}/logs/train.log"
+  {{job}} --flavor {{flavor}} --timeout 4h {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python training.py --resume --output-dir {{project}}/outputs/groot-franka 2>&1 | tee -a {{project}}/logs/train.log"
