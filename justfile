@@ -29,10 +29,10 @@ project := "/data/work/groot-mujoco-franka"
 
 # Closed-loop evaluation. Results land in outputs/evaluations/<time>_<model>/ of the bucket's
 # project clone; rerunning continues that folder.
-eval-zero-shot trials="100" flavor="l40sx1":
+eval-zero-shot trials="100" flavor="l4x1":
   {{job}} --flavor {{flavor}} --timeout 8h {{image}} bash -c "{{clone}} && bash job.sh uv run evaluate.py --model-path nvidia/GR00T-N1.7-3B --trials {{trials}} --out {{project}}/outputs/evaluations"
 
-eval-ckpt step trials="100" flavor="l40sx1":
+eval-ckpt step trials="100" flavor="l4x1":
   {{job}} --flavor {{flavor}} --timeout 8h {{image}} bash -c "{{clone}} && bash job.sh uv run evaluate.py --model-path {{project}}/outputs/groot-franka/checkpoint-{{step}} --trials {{trials}} --out {{project}}/outputs/evaluations"
 
 # Publish checkpoint-<step> from the bucket to the HF model repo and tag it (publish_checkpoint.sh,
