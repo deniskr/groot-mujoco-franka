@@ -11,6 +11,10 @@ export UV_CACHE_DIR=$HOME/.cache/uv                           # Python wheels
 export ROBOT_DESCRIPTIONS_CACHE=$HOME/.cache/robot_descriptions  # Panda and 2F-85 models
 # Both models are already in HF_HOME; without this, the gated repos would be looked up online.
 export HF_HUB_OFFLINE=1
+# Offline, transformers' check whether the backbone's tokenizer derives from Mistral raises
+# instead of falling back; Isaac-GR00T's gr00t/__init__.py short-circuits it behind this flag.
+# run.py sets it itself, training.py doesn't.
+export GROOT_PATCH_MISTRAL=1
 export NO_ALBUMENTATIONS_UPDATE=1
 
 GIT_LFS_SKIP_SMUDGE=1 git clone -q https://github.com/NVIDIA/Isaac-GR00T.git ../Isaac-GR00T
