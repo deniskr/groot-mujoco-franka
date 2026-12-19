@@ -124,7 +124,7 @@ MUJOCO_GL=egl uv run run.py --trials 6
 The post-trained policy instead of the base model. It needs the gated `nvidia/Cosmos-Reason2-2B` backbone, so accept its terms on the Hub and `hf auth login` first:
 
 ```bash
-hf download deniskrivitski/GR00T-N1.7-3B-Franka-MuJoCo-PickCube --local-dir checkpoints/pickcube --exclude "eval/*"
+hf download deniskrivitski/GR00T-N1.7-3B-Franka-MuJoCo-PickCube --local-dir checkpoints/pickcube
 uv run mjpython run.py --viewer --model-path checkpoints/pickcube            # macOS
 MUJOCO_GL=egl uv run evaluate.py --model-path checkpoints/pickcube --trials 10
 ```
@@ -212,7 +212,7 @@ A rarer failure: with the cube out of reach, the policy sometimes goes for a nea
 
 Next steps, cheapest first: sweep the number of executed steps at evaluation (no retraining), fix the generator for far cubes, add recovery to the demonstrations.
 
-Full analysis: [docs/evaluation-conclusions.md](docs/evaluation-conclusions.md). Every trial, failures included, is in the model repo's [`eval/`](https://huggingface.co/deniskrivitski/GR00T-N1.7-3B-Franka-MuJoCo-PickCube/tree/main/eval).
+Full analysis: [docs/evaluation-conclusions.md](docs/evaluation-conclusions.md). Every trial, failures included, is in the dataset [`deniskrivitski/groot-eval-rollouts`](https://huggingface.co/datasets/deniskrivitski/groot-eval-rollouts).
 
 ## Licence and attribution
 
