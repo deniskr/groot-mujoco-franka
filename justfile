@@ -35,6 +35,13 @@ eval-zero-shot trials="100" flavor="l4x1":
 eval-ckpt step trials="100" flavor="l4x1":
   {{job}} --flavor {{flavor}} --timeout 8h {{image}} bash -c "{{clone}} && bash job.sh uv run evaluate.py --model-path {{project}}/outputs/groot-franka/checkpoint-{{step}} --trials {{trials}} --out {{project}}/outputs/evaluations"
 
+# Extend the four existing evaluations to `trials` in total, one job each. Each job continues the
+# model's latest folder with new seeds (trial 101 on), so nothing is rerun; its log should start
+# with "continuing: ..., 100/300 trials done". About 1.5 h for zero-shot, 45 min per checkpoint on L4.
+eval-extend trials="300" flavor="l4x1":
+  just eval-zero-shot {{trials}} {{flavor}}
+  for step in 6000 8000 10000; do just eval-ckpt $step {{trials}} {{flavor}}; done
+
 # Publish checkpoint-<step> from the bucket to the HF model repo and tag it (publish_checkpoint.sh,
 # passed inline, so nothing needs pushing first). target: main, or tag-only to leave main as it is.
 # The job gets your HF token as a secret; it runs on CPU, the upload is the slow part.
