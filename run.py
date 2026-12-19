@@ -286,7 +286,7 @@ def main():
     parser.add_argument("--instruction", default="pick up the red cube")
     # nvidia/GR00T-N1.7-DROID is the same model post-trained on all ~76k DROID episodes. It
     # scored 0/50 against this checkpoint's 2/50 over the same cube positions, so the base one
-    # stays the default; see docs/accuracy-analysis.md. Note it is single-frame, which is why
+    # stays the default. Note it is single-frame, which is why
     # the video horizon below is read off the policy rather than assumed.
     parser.add_argument("--model-path", default="nvidia/GR00T-N1.7-3B",
                         help="'nvidia/GR00T-N1.7-DROID' is post-trained on DROID")

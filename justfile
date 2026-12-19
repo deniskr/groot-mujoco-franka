@@ -1,17 +1,8 @@
 demo instruction:
   uv run mjpython run.py --viewer --instruction {{quote(instruction)}}
 
-teleop *args:
-  uv run mjpython teleop.py {{args}}
-
 generate *args:
   uv run mjpython generate_training_data.py {{args}}
-
-replay *args:
-  uv run replay.py {{args}}
-
-dataset *args:
-  uv run dataset.py {{args}}
 
 ffmpeg7 := `brew --prefix ffmpeg@7 2>/dev/null || echo /nonexistent`
 
@@ -44,6 +35,7 @@ eval-extend trials="300" flavor="l4x1":
 
 # Publish checkpoint-<step> from the bucket to the HF model repo and tag it (publish_checkpoint.sh,
 # passed inline, so nothing needs pushing first). target: main, or tag-only to leave main as it is.
+# The evaluation rollouts go to the dataset deniskrivitski/groot-eval-rollouts, not the model repo.
 # The job gets your HF token as a secret; it runs on CPU, the upload is the slow part.
 model_repo := "deniskrivitski/GR00T-N1.7-3B-Franka-MuJoCo-PickCube"
 

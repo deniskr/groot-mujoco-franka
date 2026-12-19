@@ -4,9 +4,11 @@
 # bucket -> Hub without passing through a laptop.
 #   publish_checkpoint.sh <step> <repo> main      # the checkpoint becomes main
 #   publish_checkpoint.sh <step> <repo> tag-only  # main keeps its weights; only the tag points at these
-# Either way main's eval/ gains this checkpoint's evaluation (and the zero-shot one).
+# Either way the evaluation rollouts (this checkpoint's and the zero-shot one) go to the dataset
+# <eval-repo> (4th argument), not to the model repo, each under its evaluations/ folder name
+# (<time>_<model>). A folder already in the dataset is updated in place, so re-publishing is safe.
 set -euo pipefail
-step=$1 repo=$2 target=$3
+step=$1 repo=$2 target=$3 eval_repo=${4:-deniskrivitski/groot-eval-rollouts}
 outputs=/data/work/groot-mujoco-franka/outputs
 checkpoint=$outputs/groot-franka/checkpoint-$step
 hf() { uvx --from 'huggingface_hub>=1.4' hf "$@"; }
@@ -20,21 +22,20 @@ upload_weights() {
 }
 upload_evals() {
   for run in zero-shot "checkpoint-$step"; do
-    hf upload "$repo" "$(latest_eval "$run")" "eval/$run" "$@" --commit-message "eval/$run"
+    folder=$(basename "$(latest_eval "$run")")  # kept as is in the dataset, e.g. 20261218-2205_checkpoint-10000
+    hf upload "$eval_repo" "$outputs/evaluations/$folder" "$folder" --repo-type dataset --commit-message "$folder"
   done
 }
 
 if [ "$target" = main ]; then
   upload_weights
-  upload_evals
   hf repos tag create "$repo" "checkpoint-$step" -m "step $step"
 else
   # Build the tagged commit on a scratch branch off main, tag it, then drop the branch.
   hf repos branch create "$repo" "publish-$step" --revision main
   upload_weights --revision "publish-$step"
-  upload_evals --revision "publish-$step"
   hf repos tag create "$repo" "checkpoint-$step" -m "step $step" --revision "publish-$step"
   hf repos branch delete "$repo" "publish-$step"
-  upload_evals
 fi
-echo "published checkpoint-$step to $repo ($target)"
+upload_evals
+echo "published checkpoint-$step to $repo ($target), evals to $eval_repo"
