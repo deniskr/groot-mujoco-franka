@@ -60,19 +60,24 @@ in the scene built by [`scene.py`](https://github.com/deniskr/groot-mujoco-frank
   - `meta/failures.jsonl` records the dropped seeds.
 - **Held out.** Evaluation of the trained policy uses seeds 5001 and up, so none of its scenes appear here.
 
-## Known bias: few far-cube episodes
+## Known bias: no far-cube episodes
 
-The scripted controller fails mostly when the cube is far from the robot, and failed episodes were dropped.
-So the kept data under-represents that region:
+The scripted controller fails when the cube is far from the robot, and failed episodes were dropped.
+No kept episode has the cube beyond x = 0.193 m:
 
-| Cube x | Kept | Dropped |
-|---|---|---|
-| 0–0.08 m (near) | 45 | 3 |
-| 0.08–0.16 m (middle) | 43 | 5 |
-| 0.16–0.25 m (far) | 12 | 50 |
+| Cube x | Drawn | Kept | Dropped |
+|---|---|---|---|
+| 0–0.05 m (nearest) | 30 | 29 | 1 |
+| 0.05–0.10 m | 32 | 28 | 4 |
+| 0.10–0.15 m | 31 | 28 | 3 |
+| 0.15–0.20 m | 25 | 15 | 10 |
+| 0.20–0.25 m (farthest) | 40 | 0 | 40 |
 
-The policy trained on it inherits this. It lifts the cube in 3 of 34 far-cube evaluation trials,
-against 21 of 31 in the middle third (see the model card).
+The policy trained on it inherits this. In 300 evaluation trials it lifts the cube in 0 of 63 with
+the cube beyond 0.20 m, against 93 of 188 with the cube nearer than 0.15 m (see the model card).
+
+`meta/failures.jsonl` stores only the seed of each dropped episode. Its layout can be rebuilt by
+calling `scene.training_episode(seed)`.
 
 ## Use
 
@@ -86,4 +91,4 @@ GR00T reads the folder directly (`training.py` in groot-mujoco-franka). With LeR
 ## Licence
 
 - **This dataset:** CC-BY-4.0. The depicted robot models and textures keep their own licences, see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-- **Start pose:** from [DROID](https://droid-dataset.github.io/) (CC-BY-4.0).
+- **Start pose:** the first frame of an episode of the [DROID dataset](https://droid-dataset.github.io/), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Joint jitter of ±0.05 rad is added.
