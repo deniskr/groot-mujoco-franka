@@ -477,7 +477,23 @@ def train(config, overrides, iterations=None):
         cluster, name=cfg.rollout.group_name, placement_strategy=placement.get_strategy("rollout"))
     env = EnvWorker.create_group(cfg).launch(
         cluster, name=cfg.env.group_name, placement_strategy=placement.get_strategy("env"))
-    runner = EmbodiedRunner(cfg=cfg, actor=actor, rollout=rollout, env=env, reward=None)
+    class Runner(EmbodiedRunner):
+        """RLinf's runner plus env/success_last25 in the table and TensorBoard: the success rate of
+        all episodes finished in the last 25 iterations (one iteration's ~20 episodes are too few
+        to see a trend). Counts from the start of this run, not of a resumed experiment."""
+
+        recent = deque(maxlen=25)  # (successes, episodes) per iteration
+
+        def print_metrics_table_async(self, step, total_steps, start_time, metrics, start_step=0):
+            episodes = float(metrics.get("env/num_trajectories", 0))
+            if episodes:
+                self.recent.append((float(metrics["env/success_once"]) * episodes, episodes))
+                successes, total = map(sum, zip(*self.recent))
+                metrics["env/success_last25"] = successes / total
+                self.metric_logger.log({"env/success_last25": metrics["env/success_last25"]}, step)
+            super().print_metrics_table_async(step, total_steps, start_time, metrics, start_step)
+
+    runner = Runner(cfg=cfg, actor=actor, rollout=rollout, env=env, reward=None)
     runner.init_workers()
     runner.run()
 
