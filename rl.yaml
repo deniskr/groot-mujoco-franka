@@ -110,7 +110,9 @@ actor:
   micro_batch_size: 2
   global_batch_size: 32
   seed: 42
-  enable_offload: True
+  # ours: False. Offloaded to CPU, the actor's weights and Adam state plus the checkpoint copies
+  # exceeded the Space's 64 GB RAM at the first save. They fit on the L40S's GPU instead.
+  enable_offload: False
 
   model:
     model_type: gr00t_n1d7  # loaded by rl.py build_model (registered under this type)
