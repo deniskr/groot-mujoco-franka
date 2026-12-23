@@ -423,16 +423,30 @@ class _Ctx:
         return x.detach().cpu().numpy() if isinstance(x, torch.Tensor) else np.asarray(x)
 
 
-def train(config, overrides):
+def latest_checkpoint(cfg):
+    """(step, path) of the experiment's newest complete checkpoint, or (0, None). Complete means
+    full_weights.pt exists: RLinf writes it last, so a job killed mid-save is skipped."""
+    ckpts = Path(cfg.runner.logger.log_path) / cfg.runner.logger.experiment_name / "checkpoints"
+    done = [p for p in ckpts.glob("global_step_*") if (p / "actor/model_state_dict/full_weights.pt").exists()]
+    if not done:
+        return 0, None
+    path = max(done, key=lambda p: int(p.name.removeprefix("global_step_")))
+    return int(path.name.removeprefix("global_step_")), path
+
+
+def train(config, overrides, iterations=None):
     """Start RLinf's three worker groups and its PPO runner: the PPO part of RLinf's
-    examples/embodiment/train_embodied_agent.py, which is not in the pip package."""
+    examples/embodiment/train_embodied_agent.py, which is not in the pip package.
+
+    With iterations, continue from the experiment's newest complete checkpoint (model, optimizer
+    and step) for that many more iterations, or start fresh if there is none."""
     import run  # noqa: F401  sets the Hugging Face environment, which the Ray workers inherit
 
     os.environ.setdefault("RLINF_EXT_MODULE", "rl")
     os.environ["PYTHONPATH"] = os.pathsep.join([str(PROJECT), os.environ.get("PYTHONPATH", "")])
     import torch.multiprocessing as mp
     from hydra import compose, initialize_config_dir
-    from omegaconf import OmegaConf
+    from omegaconf import OmegaConf, open_dict
     from rlinf.config import validate_cfg
     from rlinf.runners.embodied_runner import EmbodiedRunner
     from rlinf.scheduler import Cluster
@@ -445,6 +459,13 @@ def train(config, overrides):
     register()  # this process resolves the env and model types while validating the config
     with initialize_config_dir(config_dir=str(config.parent.resolve()), version_base="1.1"):
         cfg = compose(config_name=config.stem, overrides=overrides)
+    if iterations:
+        step, path = latest_checkpoint(cfg)
+        with open_dict(cfg):
+            cfg.runner.max_epochs = step + iterations  # RLinf counts iterations from 0, not from the resume
+            if path:
+                cfg.runner.resume_dir = str(path)
+        print(f"iterations {step} -> {step + iterations}, from {path or cfg.actor.model.model_path}")
     cfg = validate_cfg(cfg)
     print(json.dumps(OmegaConf.to_container(cfg, resolve=True), indent=2))
 
@@ -499,6 +520,7 @@ def main():
     p.add_argument("--max-inferences", type=int, default=20)
     p.add_argument("--out", type=Path, default=PROJECT / "outputs/rl-check")
     p = commands.add_parser("train", help="PPO with RLinf")
+    p.add_argument("--iterations", type=int, help="continue from the newest checkpoint for this many iterations")
     p.add_argument("config", type=Path)
     p.add_argument("overrides", nargs="*", help="Hydra overrides, e.g. runner.max_steps=2")
     p = commands.add_parser("export", help="RLinf checkpoint -> checkpoint-N folder")
@@ -509,7 +531,7 @@ def main():
     if args.command == "check":
         check(args)
     elif args.command == "train":
-        train(args.config, args.overrides)
+        train(args.config, args.overrides, args.iterations)
     else:
         export(args.ckpt, args.base, args.out)
 

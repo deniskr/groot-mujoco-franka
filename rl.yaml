@@ -29,6 +29,7 @@ runner:
   only_eval: False
   val_check_interval: -1  # no RLinf eval; evaluate.py on an exported checkpoint is the real test
   save_interval: 12
+  max_ckpt_to_keep: 3  # ours: older global_step_* folders are deleted after each save (12 GB each)
 
 algorithm:
   normalize_advantages: True

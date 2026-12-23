@@ -60,3 +60,12 @@ rl-check step="10000" flavor="l40sx1":
 # The 5-minute wait at the end lets the bucket mount finish uploading, as in training.py.
 rl step="10000" flavor="l40sx1" *overrides:
   {{job}} --flavor {{flavor}} --timeout 4h {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python rl.py train rl.yaml actor.model.model_path={{project}}/outputs/groot-franka/checkpoint-{{step}} runner.logger.log_path={{project}}/outputs/rl {{overrides}} 2>&1 | tee -a {{project}}/logs/rl.log; status=\$?; sleep 300; exit \$status"
+
+
+# Long PPO run in experiment pickcube_ppo_long: `iterations` more iterations from its newest
+# complete checkpoint (model, optimizer, step), or from checkpoint-10000 if it has none. A
+# checkpoint every 100 iterations; rl.yaml keeps the 3 newest (12 GB each). The timeout allows
+# 80 s per iteration (about 68 s measured on one L40S, plus saves) and 30 min for startup.
+# Log: logs/rl-long.log (appended). E.g. `just rl-long 500`, then `just rl-long 500` again.
+rl-long iterations flavor="l40sx1" *overrides:
+  {{job}} --flavor {{flavor}} --timeout $(( {{iterations}} * 80 / 60 + 30 ))m {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python rl.py train --iterations {{iterations}} rl.yaml actor.model.model_path={{project}}/outputs/groot-franka/checkpoint-10000 runner.logger.log_path={{project}}/outputs/rl runner.logger.experiment_name=pickcube_ppo_long runner.save_interval=100 {{overrides}} 2>&1 | tee -a {{project}}/logs/rl-long.log; status=\$?; sleep 300; exit \$status"
