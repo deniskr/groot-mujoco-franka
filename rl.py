@@ -302,7 +302,8 @@ def check(args):
 
     tic = time.perf_counter()
     cfg = model_cfg(args.model_path)
-    policy = build_model(cfg).to(device).eval()
+    policy = build_model(cfg).to(device)
+    policy.eval()  # not chained: RLinf's GR00T eval() returns None instead of self
     print(f"RLinf policy loaded in {time.perf_counter() - tic:.0f} s, peak VRAM {vram()} GB")
     env = PickCubeEnv({"max_episode_steps": cfg.num_action_chunks * args.max_inferences}, num_envs=1)
     obs, _ = env.reset(seed=args.seed)
