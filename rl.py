@@ -178,16 +178,21 @@ class PickCubeEnv(VectorEnv):
 
     def _observation(self):
         states = np.stack([self._state(d) for d in self.datas])
-        cams = self.scene.CAMERAS
+        exterior, wrist = self.scene.CAMERAS
+
+        def frames(cam):  # [num_envs, 2, 180, 320, 3]: the frames at t-15 and t, as run.observe stacks them
+            return torch.from_numpy(np.stack([np.stack([h[cam][0], h[cam][-1]]) for h in self.history]))
+
+        # RLinf passes only its own keys to the policy (EnvOutput.prepare_observations), so the
+        # cameras go under its names, and anything extra under "policy_inputs".
         return {
-            # RLinf rounds "states" to bf16 before the policy sees it. The adapter decodes
-            # relative actions from "states_fp32" instead, as evaluate.py does in float32.
             "states": torch.from_numpy(states),
-            "states_fp32": torch.from_numpy(states.copy()),
-            # [num_envs, 2, 180, 320, 3]: the frames at t-15 and t, as run.observe stacks them
-            **{cam: torch.from_numpy(np.stack([np.stack([h[cam][0], h[cam][-1]]) for h in self.history]))
-               for cam in cams},
+            "main_images": frames(exterior),
+            "wrist_images": frames(wrist),
             "task_descriptions": [INSTRUCTION] * self.num_envs,
+            # RLinf rounds "states" to bf16 before the policy sees it. The adapter decodes
+            # relative actions from this copy instead, as evaluate.py does in float32.
+            "policy_inputs": {"states_fp32": torch.from_numpy(states.copy())},
         }
 
 
@@ -196,10 +201,10 @@ class PickCubeEnv(VectorEnv):
 
 def droid_obs_to_gr00t(env_obs):
     """PickCubeEnv observation -> the flat dict GR00T's processor reads."""
-    states = env_obs["states_fp32"].cpu().float().numpy()[:, None]  # [num_envs, 1, 17]
+    states = env_obs["policy_inputs"]["states_fp32"].cpu().float().numpy()[:, None]  # [num_envs, 1, 17]
     return {
-        "video.exterior_image_1_left": env_obs["exterior_image_1_left"].cpu().numpy(),
-        "video.wrist_image_left": env_obs["wrist_image_left"].cpu().numpy(),
+        "video.exterior_image_1_left": env_obs["main_images"].cpu().numpy(),
+        "video.wrist_image_left": env_obs["wrist_images"].cpu().numpy(),
         "state.eef_9d": states[..., 0:9],
         "state.gripper_position": states[..., 9:10],
         "state.joint_position": states[..., 10:17],
