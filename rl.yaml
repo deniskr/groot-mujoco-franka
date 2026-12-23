@@ -73,7 +73,9 @@ env:
   group_name: EnvGroup
   train:
     env_type: pickcube  # ours: PickCubeEnv in rl.py
-    total_num_envs: 8
+    # ours: 16. Twice the data per iteration; GPU peak 31 GB of 46, RAM peak 55 GB of the
+    # Space's 64 (speed test 3). RAM is the limit: don't raise this without checking it.
+    total_num_envs: 16
     group_size: 1
     seed: 0
     max_episode_steps: 560  # ours: 20 chunks x 28 frames, the evaluate.py protocol
@@ -101,7 +103,9 @@ rollout:
   group_name: RolloutGroup
   rollout_backend: huggingface
   enable_offload: True
-  pipeline_stage_num: 1
+  # ours: 2. The envs run in two groups, so one group simulates while the policy computes
+  # the other's actions: rollout about 37 s instead of about 59 s (speed test 2).
+  pipeline_stage_num: 2
   model:
     model_path: ${actor.model.model_path}
     precision: ${actor.model.precision}
@@ -109,7 +113,7 @@ rollout:
 actor:
   group_name: ActorGroup
   training_backend: fsdp
-  micro_batch_size: 2
+  micro_batch_size: 8  # ours: 8. Halves the PPO update (49 s -> 23 s), no extra GPU memory (speed test 3)
   global_batch_size: 32
   seed: 42
   # ours: False. Offloaded to CPU, the actor's weights and Adam state plus the checkpoint copies
@@ -157,6 +161,10 @@ actor:
     weight_decay: 0.01
     clip_grad: 1.0
     critic_warmup_steps: 0
+    # ours: Adam's first step moves every weight by the full lr, which showed as a KL spike in
+    # iteration 1 of every run (0.04-0.19, later < 0.03). The lr ramps up from 0 over the first
+    # 10 optimizer steps, about one iteration (320 samples / global batch 32).
+    lr_warmup_steps: 10
 
   fsdp_config:
     strategy: fsdp
