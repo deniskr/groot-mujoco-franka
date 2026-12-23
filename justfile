@@ -48,3 +48,15 @@ publish-ckpt step target="main":
 # The log is appended to logs/train.log of the bucket's project clone.
 train-resume flavor="l40sx1":
   {{job}} --flavor {{flavor}} --timeout 4h {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python training.py --resume --output-dir {{project}}/outputs/groot-franka 2>&1 | tee -a {{project}}/logs/train.log"
+
+# RL post-training (rl.py, settings in rl.yaml). Feasibility check: checkpoint-<step> through RLinf's
+# policy for one episode, no Ray, side by side with the evaluate.py path. Debug files land in
+# outputs/rl-check/<time>/ of the bucket's project clone.
+rl-check step="10000" flavor="l40sx1":
+  {{job}} --flavor {{flavor}} --timeout 1h {{image}} bash -c "{{clone}} && bash job.sh uv run python rl.py check --model-path {{project}}/outputs/groot-franka/checkpoint-{{step}} --out {{project}}/outputs/rl-check; status=\$?; sleep 120; exit \$status"
+
+# PPO from checkpoint-<step>. Extra arguments override rl.yaml, e.g. `just rl 10000 l40sx1
+# runner.max_epochs=2` for the smoke run. Checkpoints go to outputs/rl/, the log to logs/rl.log.
+# The 5-minute wait at the end lets the bucket mount finish uploading, as in training.py.
+rl step="10000" flavor="l40sx1" *overrides:
+  {{job}} --flavor {{flavor}} --timeout 4h {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python rl.py train rl.yaml actor.model.model_path={{project}}/outputs/groot-franka/checkpoint-{{step}} runner.logger.log_path={{project}}/outputs/rl {{overrides}} 2>&1 | tee -a {{project}}/logs/rl.log; status=\$?; sleep 300; exit \$status"

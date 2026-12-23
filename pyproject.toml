@@ -17,6 +17,8 @@ dependencies = [
     "torch==2.9.0",
     "lerobot==0.3.3",
     "rerun-sdk==0.22.1",  # the newest lerobot 0.3.3 accepts (<0.23)
+    # RL post-training (rl.py). Not on PyPI past 0.3.0, which predates GR00T N1.7 support.
+    "rlinf",
     # gr00t lists torchcodec for Linux only; check_dataset.py decodes video through gr00t on macOS too.
     "torchcodec==0.8.0; sys_platform == 'darwin'",
 ]
@@ -82,6 +84,8 @@ override-dependencies = [
 [tool.uv.sources]
 # Not on PyPI. Cloned beside this repository; see README.
 gr00t = { path = "../Isaac-GR00T", editable = true }
+# Pinned to a commit: RLinf main moves fast, and this one has the N1.7 PPO collapse fix (PR #1834).
+rlinf = { git = "https://github.com/RLinf/RLinf", rev = "fffa35d86480f8c9d42042d391bc0e86aed1d52c" }
 # An override replaces gr00t's torch/torchvision requirement together with its source, so
 # repeat gr00t's CUDA 12.8 index here or Linux falls back to the PyPI build.
 torch = { index = "pytorch-cu128", marker = "sys_platform == 'linux'" }

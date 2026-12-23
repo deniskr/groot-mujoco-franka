@@ -216,8 +216,9 @@ data = mujoco.MjData(model)
 mujoco.mj_resetDataKeyframe(model, data, 0)
 
 
-def reset(qpos7, cube_xy=None, settle=150, objects=None):
-    """Arm at an in-distribution DROID pose, gripper open, free objects settled on the table."""
+def reset(qpos7, cube_xy=None, settle=150, objects=None, data=data):
+    """Arm at an in-distribution DROID pose, gripper open, free objects settled on the table.
+    data defaults to the shared MjData; rl.py passes one of its own per parallel env."""
     mujoco.mj_resetDataKeyframe(model, data, 0)
     data.qpos[:7] = data.ctrl[:7] = qpos7
     data.qvel[:] = 0
