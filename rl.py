@@ -80,6 +80,7 @@ class PickCubeEnv(VectorEnv):
         self.frames = np.zeros(num_envs, dtype=np.int64)  # frames since the episode started
         self.returns = np.zeros(num_envs, dtype=np.float32)
         self.on_frame = None  # rl.py check sets this to record every frame of env 0
+        self.chunk_frames = 0  # length of the chunk being executed; 0 renders every frame
         self.is_start = True  # RLinf's env worker sets this before its first reset
 
     def reset(self, *, seed=None, options=None, env_ids=None, **_):
@@ -105,11 +106,12 @@ class PickCubeEnv(VectorEnv):
         """Execute [num_envs, chunk, 8] actions: 7 joint targets and the gripper command."""
         actions = np.asarray(chunk_actions, dtype=np.float32)
         n, chunk = actions.shape[:2]
+        self.chunk_frames = chunk
         rewards = torch.zeros(n, chunk)
         success = np.zeros(n, dtype=bool)
         for i in range(n):
             for t in range(chunk):
-                if self._step_frame(i, actions[i, t]):
+                if self._step_frame(i, actions[i, t], frames_left=chunk - 1 - t):
                     rewards[i, t] = 1.0
                     success[i] = True
                     break  # the episode is over; the rest of the chunk is not executed
@@ -145,14 +147,19 @@ class PickCubeEnv(VectorEnv):
         """The DROID adapter already returns [num_envs, chunk, 8] joint targets."""
         return np.asarray(context.to_numpy(raw_chunk_actions), dtype=np.float32)
 
-    def _step_frame(self, i, action):
-        """Command one frame of env i, as run.step_frame does. True once it has succeeded."""
+    def _step_frame(self, i, action, frames_left=0):
+        """Command one frame of env i, as run.step_frame does. True once it has succeeded.
+
+        The next observation shows only the chunk's last frame (t) and the one 15 before it, so
+        only those two are rendered; the others keep their place in the history as None. Short
+        chunks, whose t-15 falls in the previous chunk, and rl.py check render every frame."""
         d = self.datas[i]
         d.ctrl[:7] = action[:7]
         d.ctrl[-1] = 255 if action[7] > 0.5 else 0  # binarized, as in run.step_frame
         for _ in range(self.substeps):
             self.mujoco.mj_step(self.scene.model, d)
-        for cam, frame in self._render(i).items():
+        render = frames_left in (0, VIDEO_HISTORY - 1) or self.chunk_frames < VIDEO_HISTORY or self.on_frame
+        for cam, frame in (self._render(i) if render else dict.fromkeys(self.scene.CAMERAS)).items():
             self.history[i][cam].append(frame)
         self.frames[i] += 1
         lift = d.body("cube").xpos[2] - self.cube_rest_z[i]
@@ -458,6 +465,9 @@ def export(ckpt, base, out):
     state = torch.load(weights, map_location="cpu", weights_only=True)
     state = {k: v for k, v in state.items() if ".value_head." not in k}
     model = AutoModel.from_pretrained(base, torch_dtype=torch.bfloat16)
+    before = model.state_dict()
+    changed = [k for k, v in state.items() if k in before and not torch.equal(before[k], v.to(before[k].dtype))]
+    print(f"{len(changed)} of {len(state)} tensors differ from {base}, e.g. {changed[:3]}")
     missing, unexpected = model.load_state_dict(state, strict=False)
     print(f"loaded {len(state)} tensors; missing {len(missing)}, unexpected {len(unexpected)}")
     if missing or unexpected:
