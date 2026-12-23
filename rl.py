@@ -186,9 +186,19 @@ class PickCubeEnv(VectorEnv):
     def _observation(self):
         states = np.stack([self._state(d) for d in self.datas])
         exterior, wrist = self.scene.CAMERAS
+        # An episode that succeeds mid-chunk ends on a frame that was not rendered: render it
+        # now. Its t-15 may be missing too; the oldest rendered frame stands in. That only
+        # affects the final observation of a terminated episode, whose value GAE masks out.
+        for i, h in enumerate(self.history):
+            if h[exterior][-1] is None:
+                for cam, frame in self._render(i).items():
+                    h[cam][-1] = frame
+
+        def first(frames):
+            return next(f for f in frames if f is not None)
 
         def frames(cam):  # [num_envs, 2, 180, 320, 3]: the frames at t-15 and t, as run.observe stacks them
-            return torch.from_numpy(np.stack([np.stack([h[cam][0], h[cam][-1]]) for h in self.history]))
+            return torch.from_numpy(np.stack([np.stack([first(h[cam]), h[cam][-1]]) for h in self.history]))
 
         # RLinf passes only its own keys to the policy (EnvOutput.prepare_observations), so the
         # cameras go under its names, and anything extra under "policy_inputs".
