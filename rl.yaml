@@ -22,11 +22,13 @@ runner:
     project_name: rlinf
     experiment_name: pickcube_ppo
     logger_backends: [tensorboard]
-  max_epochs: 10  # ours: one epoch = one rollout of every env + one PPO update; 10 for the pilot
+  # ours: one epoch = one rollout of every env + one PPO update, about 85 s on one L40S (smoke
+  # run). 36 epochs + 3 saves of about 50 s + 3 min startup is about 1 h: the pilot.
+  max_epochs: 36
   max_steps: -1
   only_eval: False
   val_check_interval: -1  # no RLinf eval; evaluate.py on an exported checkpoint is the real test
-  save_interval: 5
+  save_interval: 12
 
 algorithm:
   normalize_advantages: True
