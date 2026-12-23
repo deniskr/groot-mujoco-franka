@@ -31,7 +31,13 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from rlinf.envs import VectorEnv
+
+# Before Ray is imported (rlinf imports it). Run under `uv run`, Ray would start every worker
+# with `uv run` in a copy of this folder, where the editable ../Isaac-GR00T dependency is missing.
+# Off, the workers use this venv's Python directly.
+os.environ.setdefault("RAY_ENABLE_UV_RUN_RUNTIME_ENV", "0")
+
+from rlinf.envs import VectorEnv  # noqa: E402
 
 PROJECT = Path(__file__).parent
 EMBODIMENT = "oxe_droid_relative_eef_relative_joint"  # the tag run.py and training.py use
