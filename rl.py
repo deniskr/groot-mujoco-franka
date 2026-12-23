@@ -348,6 +348,7 @@ def check(args):
         t1 = time.perf_counter()
         obs_list, rewards, terminations, truncations, infos = env.chunk_step(env.prepare_actions(actions, _Ctx))
         t2 = time.perf_counter()
+        obs = obs_list[-1]  # the next chunk sees the new state, as in RLinf's EnvWorker
         actions = np.asarray(actions)
         row = {
             "chunk": chunk,
