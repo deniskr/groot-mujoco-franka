@@ -69,3 +69,9 @@ rl step="10000" flavor="l40sx1" *overrides:
 # Log: logs/rl-long.log (appended). E.g. `just rl-long 500`, then `just rl-long 500` again.
 rl-long iterations flavor="l40sx1" *overrides:
   {{job}} --flavor {{flavor}} --timeout $(( {{iterations}} * 80 / 60 + 30 ))m {{image}} bash -c "set -o pipefail; {{clone}} && mkdir -p {{project}}/logs && bash job.sh uv run python rl.py train --iterations {{iterations}} rl.yaml actor.model.model_path={{project}}/outputs/groot-franka/checkpoint-10000 runner.logger.log_path={{project}}/outputs/rl runner.logger.experiment_name=pickcube_ppo_long runner.save_interval=100 {{overrides}} 2>&1 | tee -a {{project}}/logs/rl-long.log; status=\$?; sleep 300; exit \$status"
+
+# Export checkpoint global_step_<step> of pickcube_ppo_long to outputs/rl-export/long-step<step>, then
+# evaluate it as eval-ckpt does (same seeds, so comparable with checkpoint-10000's 35%). Results land
+# in outputs/evaluations/<time>_long-step<step>/. The 2-minute wait lets the bucket mount upload.
+rl-eval step trials="300" flavor="l4x1":
+  {{job}} --flavor {{flavor}} --timeout 8h {{image}} bash -c "{{clone}} && bash job.sh bash -c 'uv run python rl.py export {{project}}/outputs/rl/pickcube_ppo_long/checkpoints/global_step_{{step}} {{project}}/outputs/groot-franka/checkpoint-10000 {{project}}/outputs/rl-export/long-step{{step}} && uv run evaluate.py --model-path {{project}}/outputs/rl-export/long-step{{step}} --trials {{trials}} --out {{project}}/outputs/evaluations'; status=\$?; sleep 120; exit \$status"
